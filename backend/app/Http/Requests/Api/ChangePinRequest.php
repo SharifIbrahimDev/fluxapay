@@ -10,17 +10,7 @@ class ChangePinRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'old_pin' => [
-                'required',
-                'string',
-                'size:4',
-                function ($attribute, $value, $fail) {
-                    $user = $this->user(); // authenticated user
-                    if (!Hash::check($value, $user->transaction_pin)) {
-                        $fail('The old transaction PIN is incorrect.');
-                    }
-                },
-            ],
+            'old_pin' => 'required|string|size:4',
             'new_pin'  => 'required|string|size:4|confirmed',
         ];
     }

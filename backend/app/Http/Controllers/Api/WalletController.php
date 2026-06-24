@@ -3,6 +3,10 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\ConvertRequest;
+use App\Http\Requests\Api\FundRequest;
+use App\Http\Requests\Api\TransferRequest;
+use App\Http\Requests\Api\WithdrawRequest;
 use App\Models\Wallet;
 use App\Models\ExchangeRate;
 use App\Models\Transaction;
@@ -33,64 +37,52 @@ class WalletController extends Controller
         }]));
     }
 
-    public function convert(Request $request)
+    public function convert(ConvertRequest $request)
     {
-        $request->validate([
-            'from_currency' => 'required|string',
-            'to_currency' => 'required|string',
-            'amount' => 'required|numeric|min:0.01',
-            'pin' => 'required|string',
-        ]);
+        $validated = $request->validated();
 
         $user = $request->user();
-
         if (!Hash::check($request->pin, $user->transaction_pin)) {
             return response()->json(['message' => 'Invalid transaction PIN.'], 403);
         }
-
+        
         try {
             $result = $this->walletService->convert(
-                $user,
-                strtoupper($request->from_currency),
-                strtoupper($request->to_currency),
-                $request->amount
+                $request->user(),
+                strtoupper($validated['from_currency']),
+                strtoupper($validated['to_currency']),
+                $validated['amount']
             );
 
             return response()->json([
                 'message' => 'Conversion successful.',
-                'data' => $result
+                'data'    => $result
             ]);
         } catch (Exception $e) {
             return response()->json(['message' => $e->getMessage()], 400);
         }
     }
 
-    public function transfer(Request $request)
+    public function transfer(TransferRequest $request)
     {
-        $request->validate([
-            'recipient' => 'required|string', // Can be email or account number
-            'amount' => 'required|numeric|min:0.01',
-            'currency' => 'required|string|size:3',
-            'pin' => 'required|string',
-        ]);
+        $validated = $request->validated();
 
         $user = $request->user();
-
         if (!Hash::check($request->pin, $user->transaction_pin)) {
             return response()->json(['message' => 'Invalid transaction PIN.'], 403);
         }
 
         try {
             $result = $this->walletService->transfer(
-                $user,
-                $request->recipient,
-                $request->amount,
-                strtoupper($request->currency)
+                $request->user(),
+                $validated['recipient'],
+                $validated['amount'],
+                strtoupper($validated['currency'])
             );
 
             return response()->json([
                 'message' => 'Transfer successful.',
-                'data' => $result
+                'data'    => $result
             ]);
         } catch (Exception $e) {
             return response()->json(['message' => $e->getMessage()], 400);
@@ -102,22 +94,19 @@ class WalletController extends Controller
         return response()->json(ExchangeRate::all());
     }
 
-    public function fund(Request $request)
+    public function fund(FundRequest $request)
     {
-        $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'currency' => 'required|string|size:3',
-        ]);
+        $validated = $request->validated();
 
         try {
             $transaction = $this->walletService->fund(
                 $request->user(),
-                strtoupper($request->currency),
-                $request->amount
+                strtoupper($validated['currency']),
+                $validated['amount']
             );
 
             return response()->json([
-                'message' => 'Wallet funded successfully.',
+                'message'     => 'Wallet funded successfully.',
                 'transaction' => $transaction
             ]);
         } catch (Exception $e) {
@@ -125,32 +114,29 @@ class WalletController extends Controller
         }
     }
 
-    public function withdraw(Request $request)
+    public function withdraw(WithdrawRequest $request)
     {
-        $request->validate([
-            'amount' => 'required|numeric|min:1',
-            'currency' => 'required|string|size:3',
-            'bank_name' => 'required|string',
-            'account_number' => 'required|string',
-            'pin' => 'required|string',
-        ]);
+        $validated = $request->validated();
 
         $user = $request->user();
-
         if (!Hash::check($request->pin, $user->transaction_pin)) {
             return response()->json(['message' => 'Invalid transaction PIN.'], 403);
         }
 
         try {
             $transaction = $this->walletService->withdraw(
-                $user,
-                strtoupper($request->currency),
-                $request->amount,
-                $request->only(['bank_name', 'account_number', 'account_name'])
+                $request->user(),
+                strtoupper($validated['currency']),
+                $validated['amount'],
+                [
+                    'bank_name'      => $validated['bank_name'],
+                    'account_number' => $validated['account_number'],
+                    'account_name' => $request->input('account_name', ''), // Optional field
+                ]
             );
 
             return response()->json([
-                'message' => 'Withdrawal request submitted.',
+                'message'     => 'Withdrawal request submitted.',
                 'transaction' => $transaction
             ]);
         } catch (Exception $e) {
@@ -186,7 +172,7 @@ class WalletController extends Controller
     public function resolveExternalAccount($account_number)
     {
         if (strlen($account_number) !== 10) {
-             return response()->json(['message' => 'Invalid account number'], 400);
+            return response()->json(['message' => 'Invalid account number'], 400);
         }
 
         $data = $this->walletService->resolveExternalAccount($account_number);

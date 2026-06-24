@@ -91,6 +91,9 @@ class AuthController extends Controller
         $validated = $request->validated();
 
         $user = $request->user();
+        if (!Hash::check($request->old_pin, $user->transaction_pin)) {
+            return response()->json(['message' => 'Invalid transaction PIN.'], 403);
+        }
 
         $user->transaction_pin = Hash::make($validated['new_pin']);
         $user->save();
