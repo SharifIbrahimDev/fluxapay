@@ -3,11 +3,17 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Api\ChangePinRequest;
+use App\Http\Requests\Api\ForgotPasswordRequest;
 use App\Models\User;
 use App\Services\WalletService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use App\Http\Requests\Api\RegisterRequest;
+use App\Http\Requests\Api\LoginRequest;
+use App\Http\Requests\Api\ResetPasswordRequest;
+use App\Http\Requests\Api\SetPinRequest;
 
 class AuthController extends Controller
 {
@@ -18,24 +24,19 @@ class AuthController extends Controller
         $this->walletService = $walletService;
     }
 
-    public function register(Request $request)
+    public function register(RegisterRequest $request)
     {
-        $request->validate([
-            'name' => 'required|string|max:255',
-            'email' => 'required|string|email|max:255|unique:users',
-            'phone' => 'required|string|unique:users',
-            'password' => 'required|string|min:8|confirmed',
-        ]);
+        $validated = $request->validated();
 
         $accountNumber = $this->generateAccountNumber();
 
         $user = User::create([
-            'name' => $request->name,
-            'email' => $request->email,
-            'phone' => $request->phone,
-            'password' => Hash::make($request->password),
+            'name'           => $validated['name'],
+            'email'          => $validated['email'],
+            'phone'          => $validated['phone'],
+            'password'       => Hash::make($validated['password']),
             'account_number' => $accountNumber,
-            'status' => 'active',
+            'status'         => 'active',
         ]);
 
         $this->walletService->ensureWalletsExist($user);
@@ -49,16 +50,13 @@ class AuthController extends Controller
         ]);
     }
 
-    public function login(Request $request)
+    public function login(LoginRequest $request)
     {
-        $request->validate([
-            'email' => 'required|email',
-            'password' => 'required',
-        ]);
+        $validated = $request->validated();
 
-        $user = User::where('email', $request->email)->first();
+        $user = User::where('email', $validated['email'])->first();
 
-        if (!$user || !Hash::check($request->password, $user->password)) {
+        if (!$user || !Hash::check($validated['password'], $user->password)) {
             throw ValidationException::withMessages([
                 'email' => ['Invalid credentials.'],
             ]);
@@ -77,33 +75,27 @@ class AuthController extends Controller
         ]);
     }
 
-    public function setPin(Request $request)
+    public function setPin(SetPinRequest $request)
     {
-        $request->validate([
-            'pin' => 'required|string|size:4|confirmed',
-        ]);
+        $validated = $request->validated();
 
         $user = $request->user();
-        $user->transaction_pin = Hash::make($request->pin);
+        $user->transaction_pin = Hash::make($validated['pin']);
         $user->save();
 
         return response()->json(['message' => 'Transaction PIN set successfully.']);
     }
 
-    public function changePin(Request $request)
+    public function changePin(ChangePinRequest $request)
     {
-        $request->validate([
-            'old_pin' => 'required|string|size:4',
-            'new_pin' => 'required|string|size:4|confirmed',
-        ]);
+        $validated = $request->validated();
 
         $user = $request->user();
-
         if (!Hash::check($request->old_pin, $user->transaction_pin)) {
-            return response()->json(['message' => 'Old transaction PIN is incorrect.'], 403);
+            return response()->json(['message' => 'Invalid transaction PIN.'], 403);
         }
 
-        $user->transaction_pin = Hash::make($request->new_pin);
+        $user->transaction_pin = Hash::make($validated['new_pin']);
         $user->save();
 
         return response()->json(['message' => 'Transaction PIN updated successfully.']);
@@ -120,13 +112,11 @@ class AuthController extends Controller
         return response()->json(['message' => 'Logged out successfully.']);
     }
 
-    public function forgotPassword(Request $request)
+    public function forgotPassword(ForgotPasswordRequest $request)
     {
-        $request->validate([
-            'email' => 'required|email',
-        ]);
+        $validated = $request->validated();
 
-        $user = User::where('email', $request->email)->first();
+        $user = User::where('email', $validated['email'])->first();
 
         if (!$user) {
             return response()->json(['message' => 'Email address not found in our records.'], 404);
@@ -140,15 +130,11 @@ class AuthController extends Controller
         ]);
     }
 
-    public function resetPassword(Request $request)
+    public function resetPassword(ResetPasswordRequest $request)
     {
-        $request->validate([
-            'email' => 'required|email',
-            'token' => 'required|string',
-            'password' => 'required|string|min:8|confirmed',
-        ]);
+        $validated = $request->validated();
 
-        $user = User::where('email', $request->email)->first();
+        $user = User::where('email', $validated['email'])->first();
 
         if (!$user) {
             return response()->json(['message' => 'User account not found.'], 404);
@@ -156,11 +142,11 @@ class AuthController extends Controller
 
         // Simulating token verification
         $expectedToken = 'PREMIUM_RESET_TOKEN_' . strtoupper(substr(md5($user->email), 0, 8));
-        if ($request->token !== $expectedToken) {
+        if ($validated['token'] !== $expectedToken) {
             return response()->json(['message' => 'Invalid or expired reset token.'], 422);
         }
 
-        $user->password = Hash::make($request->password);
+        $user->password = Hash::make($validated['password']);
         $user->save();
 
         return response()->json(['message' => 'Your password has been successfully reset.']);
@@ -171,7 +157,7 @@ class AuthController extends Controller
         do {
             $number = '20' . str_pad(mt_rand(0, 99999999), 8, '0', STR_PAD_LEFT);
         } while (User::where('account_number', $number)->exists());
-        
+
         return $number;
     }
 }
